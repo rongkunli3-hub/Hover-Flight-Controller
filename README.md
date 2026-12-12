@@ -4,7 +4,7 @@
 > 从零重做「定高悬停」这条控制链路，配套一套自研网页遥控台。
 > 上游开源工程 `ESP32-Drone/` 保持原样不动，随时可回退。
 
-![实机正面](docs/soldered_front_center.png)
+<img src="docs/hero.jpg" alt="ESP32-S3 四轴实机" width="760">
 
 ---
 
