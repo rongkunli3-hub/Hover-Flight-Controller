@@ -1,0 +1,85 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{width:1020px;height:520px;background:#fff;
+       font-family:"Microsoft YaHei","Segoe UI",sans-serif;color:#1f2937}
+  .wrap{padding:24px 28px}
+  h1{font-size:26px;font-weight:700;margin-bottom:6px}
+  .sub{font-size:16px;color:#64748b;margin-bottom:22px}
+  .grid{display:grid;grid-template-columns:236px 72px 296px 72px 236px;align-items:center}
+  .card{border:1.8px solid #94a3b8;border-radius:10px;background:#f8fafc;padding:12px 14px}
+  .card.core{border:2.6px solid #2563eb;background:#eff6ff}
+  .card h2{font-size:19px;margin-bottom:8px;color:#0f172a;display:flex;align-items:center;gap:7px}
+  .tag{font-size:13px;font-weight:600;color:#fff;background:#64748b;border-radius:4px;padding:2px 6px}
+  .card.core .tag{background:#2563eb}
+  .item{font-size:17px;line-height:1.75;color:#334155;padding-left:12px;position:relative}
+  .item::before{content:"";position:absolute;left:0;top:11px;width:5px;height:5px;border-radius:50%;background:#94a3b8}
+  .core .item::before{background:#2563eb}
+  .item b{color:#0f172a}
+  .arrow{display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .arrow .line{width:76%;height:2px;background:#2563eb;position:relative}
+  .arrow .line::after{content:"";position:absolute;right:-2px;top:-6px;
+     border-left:11px solid #2563eb;border-top:7px solid transparent;border-bottom:7px solid transparent}
+  .arrow span{font-size:13px;color:#475569;margin-top:8px;white-space:nowrap}
+  .bottom{display:grid;grid-template-columns:236px 72px 296px 72px 236px;margin-top:22px;align-items:center}
+  .power{border:1.8px dashed #94a3b8;border-radius:10px;background:#fff;padding:11px 14px}
+  .power h2{font-size:18px;margin-bottom:6px;color:#0f172a}
+  .power .item{font-size:16px}
+  .note{grid-column:2 / span 3;justify-self:center;font-size:15px;color:#64748b;line-height:1.8;text-align:center}
+  .legend{margin-top:18px;font-size:14px;color:#475569;border-top:1px solid #e2e8f0;padding-top:10px;line-height:1.75}
+</style></head>
+<body>
+<div class="wrap">
+  <h1>系统总体框图</h1>
+  <div class="sub">感知 → 估计 → 控制 → 执行 单环闭合，全部运算在 2 ms（500 Hz）周期内完成</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2><span class="tag">感知</span>传感器</h2>
+      <div class="item"><b>MPU6500</b>　六轴 IMU</div>
+      <div class="item"><b>VL53L1X</b>　激光测距</div>
+      <div class="item"><b>PMW3901</b>　光流位移</div>
+    </div>
+
+    <div class="arrow"><div class="line"></div><span>原始数据</span></div>
+
+    <div class="card core">
+      <h2><span class="tag">核心</span>ESP32-S3</h2>
+      <div class="item"><b>估计</b>：姿态 / 高度 / 速度</div>
+      <div class="item"><b>控制</b>：姿态 · 定高 · 定点</div>
+      <div class="item"><b>安全</b>：失联 · 限角 · 落地</div>
+      <div class="item"><b>通信</b>：Wi-Fi / WebSocket</div>
+    </div>
+
+    <div class="arrow"><div class="line"></div><span>PWM</span></div>
+
+    <div class="card">
+      <h2><span class="tag">执行</span>动力</h2>
+      <div class="item">4 × MOSFET 驱动</div>
+      <div class="item">4 × 8520 空心杯电机</div>
+      <div class="item">正反桨 ×2 对</div>
+      <div class="item">蜂鸣器 / LED</div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="power">
+      <h2>电源</h2>
+      <div class="item">1S 锂电 3.7 V → BEC 5 V</div>
+      <div class="item">470 µF×2 滤波</div>
+    </div>
+    <div class="note">Wi-Fi 2.4 GHz 双向链路<br>上行遥测 10 Hz　下行文本指令</div>
+    <div class="card" style="background:#fff7ed;border-color:#fb923c">
+      <h2><span class="tag" style="background:#ea580c">上位机</span>网页</h2>
+      <div class="item">姿态球 / 高度带</div>
+      <div class="item">键盘遥控 / 参数</div>
+      <div class="item">校准 / 电机单测</div>
+    </div>
+  </div>
+
+  <div class="legend">
+    单主控架构：无独立遥控接收机与电调，闭环全部在片内完成；地面站为浏览器，无需安装专用软件。
+  </div>
+</div>
+</body></html>
