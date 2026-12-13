@@ -71,6 +71,9 @@ extern bool g_websocket_connected;
 extern volatile uint16_t g_ws_client_count;
 extern bool g_armed;
 extern bool g_motor_fault;
+extern volatile bool g_kill_latched;   // 急停锁存（failsafe.ino 定义）
+extern bool g_arm_inhibit;             // 解锁禁止（failsafe.ino 定义）
+extern uint8_t g_last_fs;              // 最后一次故障原因（failsafe.ino 定义）
 extern volatile bool g_tunings_dirty;
 extern Tunings g_tunings;
 extern RuntimeConfig g_config;
@@ -213,6 +216,20 @@ static void handleCfgMsg(char *saveptr) {
 static void handleWsText(AsyncWebSocketClient *client, char *msg) {
   if (msg == nullptr) return;
   if (strcmp(msg, "K") == 0) { requestKill(FS_KILL); return; }
+  // 解除急停锁存：KCLR（网页"解除急停锁"按钮触发，无需手输命令）
+  //   飞行中拒绝；否则清除 KILL 锁存与解锁禁止，恢复可解锁能力。
+  //   清锁存后仍须走正常解锁流程（油门归零/摇杆居中/机身水平/长按 2s）。
+  //   注意：g_motor_fault 不在清除范围——真实电机故障必须断电检修。
+  if (strcmp(msg, "KCLR") == 0) {
+    if (g_armed) { sendAck(client, "KCLR", nullptr, false, "ARMED"); return; }
+    g_kill_latched = false;
+    g_arm_inhibit  = false;
+    g_last_fs      = FS_NONE;
+    setStatusMsg("KILL CLR");
+    hvLogBoth("KILL latch cleared by user\n");
+    sendAck(client, "KCLR", nullptr, true, "OK");
+    return;
+  }
   if (strcmp(msg, "GET") == 0) { sendCfgToClient(client); sendAck(client, "GET", nullptr, true, nullptr); return; }
   if (strcmp(msg, "SAVE") == 0) { saveTunings(); sendAck(client, "SAVE", nullptr, true, nullptr); return; }
   char *saveptr = nullptr;

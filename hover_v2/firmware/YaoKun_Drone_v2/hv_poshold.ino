@@ -48,6 +48,14 @@ static uint32_t hvPsFlowOkSince = 0;
 static uint8_t  hvPsLastSqual = 0;
 static bool     hvPsHoldSet = false;
 
+// 松杆制动（2026-12-13）：记住"上一拍是否在飞手让位"，用于松杆后立即接管并制动，
+// 而不是先等 200ms 数据稳定（那段时间不输出修正，飞机会继续惯性滑）。
+static bool     hvPsWasPilot = false;
+
+// 位置环积分状态（单位：m·s，即 ∫位置误差 dt）与输出低通状态
+static float hvPsIntF = 0.0f, hvPsIntR = 0.0f;
+static float hvPsFiltF = 0.0f, hvPsFiltR = 0.0f;
+
 // 光流轴向（可运行时改，存 NVS）
 static bool  hvPsSwap = kHvFlowSwapXY;
 static bool  hvPsInvX = kHvFlowInvX;
@@ -148,6 +156,9 @@ void hvPosBegin() {
   hvPsFlowOkSince = 0;
   hvPsLastSqual = 0;
   hvPsHoldSet = false;
+  hvPsWasPilot = false;
+  hvPsIntF = hvPsIntR = 0.0f;
+  hvPsFiltF = hvPsFiltR = 0.0f;
 }
 
 void hvPosSetEnabled(bool on) {
@@ -155,6 +166,9 @@ void hvPosSetEnabled(bool on) {
   if (!on) {
     hvPsState = HV_POS_OFF;
     hvPsHoldSet = false;     // 重开时必须重新锁定当前位置，不能沿用旧锁定点
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     hvPsVf = hvPsVr = 0.0f;
   }
 }
@@ -186,6 +200,9 @@ void hvPosStep(float dt, bool armed, bool allow, float z,
   if (!hvPsOn) {
     hvPsState = HV_POS_OFF;
     hvPsHoldSet = false;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     hvPsPosF = hvPsPosR = 0.0f;
     // ⚠️ 不 return：关掉定点（POSHOLD,0）时仍要跑速度估计，
     //    否则网页 pvx/pvy 恒 0，台架上根本没法标 FLOWAXIS 方向。
@@ -197,6 +214,9 @@ void hvPosStep(float dt, bool armed, bool allow, float z,
   if (!armed) {
     hvPsState = HV_POS_OFF;
     hvPsHoldSet = false;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     hvPsPosF = hvPsPosR = 0.0f;
   }
 
@@ -316,12 +336,18 @@ void hvPosStep(float dt, bool armed, bool allow, float z,
   if (!allow) {
     hvPsState = HV_POS_WAIT;
     hvPsHoldSet = false;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     return;
   }
 
   if (!flow_ok) {
     hvPsState = (hvPsLastFlowMs != 0) ? HV_POS_FAULT : HV_POS_WAIT;
     hvPsHoldSet = false;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     return;
   }
 
@@ -330,47 +356,69 @@ void hvPosStep(float dt, bool armed, bool allow, float z,
   if (z < z_gate || z > kHvPosMaxZ) {
     hvPsState = HV_POS_WAIT;
     hvPsHoldSet = false;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
     return;
   }
 
-  // 打杆：让位（不输出修正，松杆后重新锁定）
+  // 打杆：让位（不输出修正）。记录"刚才在让位"，松杆后立即接管制动。
   if (fabsf(stickRoll) > kHvStickDead || fabsf(stickPitch) > kHvStickDead) {
     hvPsState = HV_POS_PILOT;
     hvPsHoldSet = false;
+    hvPsWasPilot = true;
+    hvPsIntF = hvPsIntR = 0.0f;   // 让位期间清积分，避免松杆后突然一拉
+    hvPsFiltF = hvPsFiltR = 0.0f;
     return;
   }
 
-  // 数据稳定 200ms 才接管
+  // 接管：正常需数据稳定 200ms；但"松杆回归"要立刻接管并制动，
+  // 否则这 200ms 内不输出修正，飞机会继续惯性滑行（用户反馈"松杆仍往原方向飞"）。
   if (!hvPsHoldSet) {
-    if ((millis() - hvPsFlowOkSince) < 200) {
+    const bool from_pilot = hvPsWasPilot;
+    if (!from_pilot && (millis() - hvPsFlowOkSince) < 200) {
       hvPsState = HV_POS_WAIT;
       return;
     }
-    hvPsHoldF = hvPsPosF;
+    hvPsHoldF = hvPsPosF;   // 就地锁定：停在松手时的位置，不回原点
     hvPsHoldR = hvPsPosR;
     hvPsHoldSet = true;
+    hvPsWasPilot = false;
+    hvPsIntF = hvPsIntR = 0.0f;
+    hvPsFiltF = hvPsFiltR = 0.0f;
   }
 
   hvPsState = HV_POS_HOLD;
 
   // ---------------------------------------------------------------
-  // 6) 位置 P → 速度指令 → 倾角
+  // 6) 位置 P + I → 速度指令 → 倾角
   // ---------------------------------------------------------------
   float eF = hvPsPosF - hvPsHoldF;
   float eR = hvPsPosR - hvPsHoldR;
   if (fabsf(eF) < kHvPosDead) eF = 0.0f;
   if (fabsf(eR) < kHvPosDead) eR = 0.0f;
 
-  const float vcmdF = clampf(-kHvPosKp * eF, -kHvPosVmax, kHvPosVmax);
-  const float vcmdR = clampf(-kHvPosKp * eR, -kHvPosVmax, kHvPosVmax);
+  // 位置积分：仅在小误差区积分（积分分离），严格限幅。
+  // ⚠️ 积分是"消除慢飘"的手段，但最容易把光流噪声积进去——故限幅收紧、大误差时停积。
+  const float intLim = kHvPosIMax / kHvPosKi;
+  if (fabsf(eF) <= kHvPosIZone) hvPsIntF = clampf(hvPsIntF + eF * dt, -intLim, intLim);
+  if (fabsf(eR) <= kHvPosIZone) hvPsIntR = clampf(hvPsIntR + eR * dt, -intLim, intLim);
+
+  const float vcmdF = clampf(-(kHvPosKp * eF + kHvPosKi * hvPsIntF), -kHvPosVmax, kHvPosVmax);
+  const float vcmdR = clampf(-(kHvPosKp * eR + kHvPosKi * hvPsIntR), -kHvPosVmax, kHvPosVmax);
 
   const float evF = vcmdF - hvPsVf;
   const float evR = vcmdR - hvPsVr;
 
   // 前向误差 → 俯仰（低头加速），右向误差 → 横滚（右倾加速）
-  float pitch_corr = -(atanf(kHvPosKv * evF / hvPsGacc) * hvPsDeg);
-  float roll_corr  =  (atanf(kHvPosKv * evR / hvPsGacc) * hvPsDeg);
+  const float pitch_corr_raw = -(atanf(kHvPosKv * evF / hvPsGacc) * hvPsDeg);
+  const float roll_corr_raw  =  (atanf(kHvPosKv * evR / hvPsGacc) * hvPsDeg);
 
-  if (roll_corr_deg)  *roll_corr_deg  = clampf(roll_corr,  -kHvPosAngMax, kHvPosAngMax);
-  if (pitch_corr_deg) *pitch_corr_deg = clampf(pitch_corr, -kHvPosAngMax, kHvPosAngMax);
+  // 一阶低通：压掉"每帧光流更新→期望角跳变"的高频抖动（tau 越大越平滑、越迟钝）。
+  const float a = clampf(dt / kHvPosCorrTau, 0.0f, 1.0f);
+  hvPsFiltF += a * (pitch_corr_raw - hvPsFiltF);
+  hvPsFiltR += a * (roll_corr_raw  - hvPsFiltR);
+
+  if (roll_corr_deg)  *roll_corr_deg  = clampf(hvPsFiltR, -kHvPosAngMax, kHvPosAngMax);
+  if (pitch_corr_deg) *pitch_corr_deg = clampf(hvPsFiltF, -kHvPosAngMax, kHvPosAngMax);
 }

@@ -203,6 +203,17 @@ static const float kHvPosVmax    = 0.30f;   // [SAFE] 位置环输出的速度�
 static const float kHvPosDead    = 0.02f;   // 位置死区（m）
 static const float kHvStickDead  = 0.12f;   // 打杆判定（打杆即让位）
 
+// 位置环积分（2026-12-13 新增）：消除恒定扰动下的稳态误差（慢飘）。
+// ⚠️ 光流速度噪声大，积分会把噪声也积进去，所以增益取得很小、限幅收紧。
+//   作用量单位是"速度指令"(m/s)：积分项最多把位置环输出抬高 kHvPosIMax。
+static const float kHvPosKi      = 0.55f;   // [TUNE] (m/s)/(m·s)，很小
+static const float kHvPosIMax    = 0.08f;   // [SAFE] 积分限幅（m/s），≤ 速度上限的 27%
+static const float kHvPosIZone   = 0.35f;   // [TUNE] 积分分离：|位置误差|>此值(m)时停止积分
+
+// 输出倾角一阶低通（2026-12-13 新增）：压掉"每帧光流更新→期望角跳变"的高频抖动。
+// tau 越大越平滑，但相位滞后越重、修正越迟钝。0.05s 对 500Hz 控制环是温和值。
+static const float kHvPosCorrTau = 0.05f;   // [TUNE] s（倾角修正低通时间常数）
+
 // 像素比例：PMW3901 标称 4.2°/px、30px 视野 ⇒ 0.00207 rad/px。
 // 只是起点，必须按"已知位移 20cm"实测（docs/04 §4）。
 static const float kHvFlowRadPerPix = 0.0620f / 30.0f;
