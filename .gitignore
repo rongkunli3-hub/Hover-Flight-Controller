@@ -1,3 +1,6 @@
+# WiFi 热点账号（含真实密码，只保留 example）
+wifi_secrets.h
+
 # 编译产物与临时文件
 build/
 *.elf
