@@ -162,6 +162,22 @@ python hover_v2/tools/embed_web.py     # 生成 firmware/YaoKun_Drone_v2/hv_web_
 
 ## 5. 网页控制台
 
+> 以下截图为**演示模式**（无飞机时浏览器直接打开网页即可看到，数据为模拟值）。
+
+### 5.0 界面一览
+
+**主控台**（`/fly`）—— 姿态球、高度带、电机输出、校准/配平/命令框
+
+<img src="hover_v2/docs/screenshots/01_console.png" alt="悬停控制台主界面" width="880">
+
+**触屏遥控台**（点顶栏「遥控台」）—— 手机横屏虚拟双摇杆，速率式油门（手指离开不掉高）
+
+<img src="hover_v2/docs/screenshots/02_touch_remote.png" alt="手机横屏触屏遥控台" width="880">
+
+**手柄控制舱**（点顶栏「手柄」或 `/fly#pad`）—— 蓝牙手柄操控：手柄大图实时高亮 + 电机输出 + 解锁状态 + 高度/垂速/电池/油门 + 姿态球，手机横屏一屏适配
+
+<img src="hover_v2/docs/screenshots/03_gamepad_cockpit.png" alt="手柄控制舱" width="880">
+
 ### 5.1 键位
 
 | 键 | 作用 | 键 | 作用 |
